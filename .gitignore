@@ -1,0 +1,5 @@
+/pgsnap
+/dist/
+*.test
+coverage.out
+.env
