@@ -50,35 +50,28 @@ release:
     owner: zaid223r
     name: pgsnap
 
-# Homebrew: publishes a cask to github.com/zaid223r/homebrew-tap, so users run
+# Homebrew: publishes the cask to github.com/zaid223r/homebrew-tap, so users run
 #   brew install zaid223r/tap/pgsnap
 # It uses homebrew_casks because the older `brews` section is deprecated in
 # goreleaser v2.10+ and makes `goreleaser check` fail.
-#
-# Disabled until the tap exists. To turn it on:
-#   1. Create the public repo:  gh repo create zaid223r/homebrew-tap --public
-#   2. Create a fine-grained personal access token limited to zaid223r/homebrew-tap,
-#      with Contents: read and write.
-#   3. Add it to this repo:     gh secret set HOMEBREW_TAP_GITHUB_TOKEN -R zaid223r/pgsnap
-#   4. Uncomment the block below and run `goreleaser check`.
-#   5. Uncomment HOMEBREW_TAP_GITHUB_TOKEN in .github/workflows/release.yml.
-#
-# homebrew_casks:
-#   - name: pgsnap
-#     repository:
-#       owner: zaid223r
-#       name: homebrew-tap
-#       token: "{{ .Env.HOMEBREW_TAP_GITHUB_TOKEN }}"
-#     homepage: https://github.com/zaid223r/pgsnap
-#     description: Git-style snapshots for local Postgres databases
-#     license: MIT
-#     commit_author:
-#       name: zaid223r
-#       email: zaid223r@users.noreply.github.com
-#     hooks:
-#       post:
-#         # The binary isn't notarized; without this macOS Gatekeeper blocks it.
-#         install_steps: |
-#           on_macos do
-#             run "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "{{ .StagedPath }}/pgsnap"]
-#           end
+# Needs the HOMEBREW_TAP_GITHUB_TOKEN secret: a fine-grained personal access token
+# limited to zaid223r/homebrew-tap, with Contents: read and write.
+homebrew_casks:
+  - name: pgsnap
+    repository:
+      owner: zaid223r
+      name: homebrew-tap
+      token: "{{ .Env.HOMEBREW_TAP_GITHUB_TOKEN }}"
+    homepage: https://github.com/zaid223r/pgsnap
+    description: Git-style snapshots for local Postgres databases
+    license: MIT
+    commit_author:
+      name: zaid223r
+      email: zaid223r@users.noreply.github.com
+    hooks:
+      post:
+        # The binary isn't notarized; without this macOS Gatekeeper blocks it.
+        install_steps: |
+          on_macos do
+            run "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "{{ .StagedPath }}/pgsnap"]
+          end
