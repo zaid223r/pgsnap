@@ -1,0 +1,84 @@
+# Release config for pgsnap. Validate with:
+#   go run github.com/goreleaser/goreleaser/v2@latest check
+# Dry run (writes dist/, which is gitignored):
+#   go run github.com/goreleaser/goreleaser/v2@latest release --snapshot --clean
+version: 2
+
+project_name: pgsnap
+
+builds:
+  - id: pgsnap
+    main: .
+    binary: pgsnap
+    env:
+      - CGO_ENABLED=0
+    goos: [darwin, linux, windows]
+    goarch: [amd64, arm64]
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w -X main.version={{.Version}}
+    mod_timestamp: "{{ .CommitTimestamp }}"
+
+archives:
+  - id: pgsnap
+    formats: [tar.gz]
+    format_overrides:
+      - goos: windows
+        formats: [zip]
+    name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    files:
+      - LICENSE
+      - README.md
+
+checksum:
+  name_template: checksums.txt
+
+snapshot:
+  version_template: "{{ incpatch .Version }}-next"
+
+changelog:
+  use: git
+  sort: asc
+  filters:
+    exclude:
+      - "^Merge pull request"
+      - "^Merge branch"
+
+release:
+  github:
+    owner: zaid223r
+    name: pgsnap
+
+# Homebrew: publishes a cask to github.com/zaid223r/homebrew-tap, so users run
+#   brew install zaid223r/tap/pgsnap
+# It uses homebrew_casks because the older `brews` section is deprecated in
+# goreleaser v2.10+ and makes `goreleaser check` fail.
+#
+# Disabled until the tap exists. To turn it on:
+#   1. Create the public repo:  gh repo create zaid223r/homebrew-tap --public
+#   2. Create a fine-grained personal access token limited to zaid223r/homebrew-tap,
+#      with Contents: read and write.
+#   3. Add it to this repo:     gh secret set HOMEBREW_TAP_GITHUB_TOKEN -R zaid223r/pgsnap
+#   4. Uncomment the block below and run `goreleaser check`.
+#   5. Uncomment HOMEBREW_TAP_GITHUB_TOKEN in .github/workflows/release.yml.
+#
+# homebrew_casks:
+#   - name: pgsnap
+#     repository:
+#       owner: zaid223r
+#       name: homebrew-tap
+#       token: "{{ .Env.HOMEBREW_TAP_GITHUB_TOKEN }}"
+#     homepage: https://github.com/zaid223r/pgsnap
+#     description: Git-style snapshots for local Postgres databases
+#     license: MIT
+#     commit_author:
+#       name: zaid223r
+#       email: zaid223r@users.noreply.github.com
+#     hooks:
+#       post:
+#         # The binary isn't notarized; without this macOS Gatekeeper blocks it.
+#         install_steps: |
+#           on_macos do
+#             run "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "{{ .StagedPath }}/pgsnap"]
+#           end
