@@ -9,13 +9,13 @@ Set TypingSpeed 40ms
 
 Type "pgsnap save before-migration" Enter
 Sleep 1.5s
-Type `psql -c "DELETE FROM orders WHERE id % 2 = 0"   # oops` Enter
+Type `psql "$DATABASE_URL" -c "DELETE FROM orders WHERE id % 2 = 0"   # oops` Enter
 Sleep 1s
-Type `psql -tAc "SELECT count(*) FROM orders"` Enter
+Type `psql "$DATABASE_URL" -tAc "SELECT count(*) FROM orders"` Enter
 Sleep 1s
 Type "pgsnap restore before-migration" Enter
 Sleep 1.5s
-Type `psql -tAc "SELECT count(*) FROM orders"` Enter
+Type `psql "$DATABASE_URL" -tAc "SELECT count(*) FROM orders"` Enter
 Sleep 1s
 Type "pgsnap list" Enter
 Sleep 3s
