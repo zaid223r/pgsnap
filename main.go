@@ -94,6 +94,9 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 	if err != nil {
 		return err
 	}
+	if u := checkArgs(cmd, pos); u != "" {
+		return errors.New("usage: " + u)
+	}
 
 	c, source, err := connect(ctx, &o)
 	if err != nil {
@@ -105,9 +108,6 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 	case "save":
 		return save(ctx, c, out, source, pos, &o)
 	case "restore":
-		if len(pos) != 1 {
-			return errors.New("usage: pgsnap restore <name>")
-		}
 		return restore(ctx, c, out, source, pos[0], !o.noBackup)
 	case "list", "ls":
 		if o.all {
@@ -115,9 +115,6 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 		}
 		return list(ctx, c, out, source)
 	default: // rm
-		if len(pos) == 0 {
-			return errors.New("usage: pgsnap rm <name>...")
-		}
 		for _, name := range pos {
 			if err := c.Remove(ctx, source, name); err != nil {
 				return err
@@ -126,6 +123,21 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 		}
 		return nil
 	}
+}
+
+// checkArgs returns the usage line when cmd got the wrong number of arguments.
+func checkArgs(cmd string, pos []string) string {
+	switch {
+	case cmd == "save" && len(pos) > 1:
+		return "pgsnap save [name]"
+	case cmd == "restore" && len(pos) != 1:
+		return "pgsnap restore <name>"
+	case (cmd == "list" || cmd == "ls") && len(pos) > 0:
+		return "pgsnap list [-a]"
+	case (cmd == "rm" || cmd == "delete") && len(pos) == 0:
+		return "pgsnap rm <name> [name ...]"
+	}
+	return ""
 }
 
 // parseInterspersed lets flags come before or after positional arguments.
@@ -180,14 +192,9 @@ func connect(ctx context.Context, o *options) (*snap.Client, string, error) {
 }
 
 func save(ctx context.Context, c *snap.Client, out io.Writer, source string, pos []string, o *options) error {
-	var name string
-	switch len(pos) {
-	case 0:
-		name = time.Now().Format("20060102-150405")
-	case 1:
+	name := time.Now().Format("20060102-150405")
+	if len(pos) == 1 {
 		name = pos[0]
-	default:
-		return errors.New("usage: pgsnap save [name]")
 	}
 	start := time.Now()
 	s, err := c.Save(ctx, source, name, o.force)
