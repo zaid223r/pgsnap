@@ -48,11 +48,35 @@ or your framework's template databases, are faster.
 
 ## Install
 
+**Homebrew**
+
+```bash
+brew install zaid223r/tap/pgsnap
+```
+
+**Prebuilt binaries**
+
+Download the archive for your platform from
+[Releases](https://github.com/zaid223r/pgsnap/releases/latest). There are builds for
+macOS, Linux and Windows, on amd64 and arm64. Unpack it and put `pgsnap` (`pgsnap.exe` on
+Windows) somewhere on your `PATH`. Each release has a `checksums.txt` with SHA-256 sums.
+
+On macOS, a binary downloaded with a browser is quarantined because it isn't notarized.
+Clear the quarantine flag once:
+
+```bash
+xattr -d com.apple.quarantine ./pgsnap
+```
+
+**With Go**
+
 ```bash
 go install github.com/zaid223r/pgsnap@latest
 ```
 
-This needs Go 1.25 or newer. Prebuilt binaries aren't published yet.
+This needs Go 1.25 or newer.
+
+Check the install with `pgsnap version`.
 
 ## Usage
 
