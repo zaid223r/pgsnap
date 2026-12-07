@@ -32,6 +32,14 @@ Usage:
   pgsnap doctor [--fix]    find and repair what an interrupted run left behind
   pgsnap version
 
+Branches (each git branch gets its own copy of the database):
+  pgsnap git init          follow git in this repository: writes .pgsnap.toml and a
+                           post-checkout hook that switches the database with the branch
+  pgsnap git status        show which branch the database holds and the parked ones
+  pgsnap git sync          switch the database to the checked-out branch now
+  pgsnap git prune [--all] drop the databases of deleted branches (--all: every branch's)
+  pgsnap git off           remove the hook; the databases stay
+
 Flags (any command, anywhere on the line):
   -d, --db <name>          database to work on
       --url <url>          connection URL
@@ -43,9 +51,13 @@ save:     -f, --force         replace a snapshot with the same name
 restore:  --no-backup         don't keep the replaced state as "pre-restore"
 list:     -a, --all           list snapshots of every database
 doctor:   --fix               apply the repairs it finds
+git init: -f, --force         install the hook despite husky/lefthook, share a database
+                              another project uses
 
-Connection: --url, then $PGSNAP_URL, then $DATABASE_URL, then the PG* variables.
-Database:   -d, then the database in --url, then $PGSNAP_DB, then the one in the URL.
+Connection: --url, then $PGSNAP_URL, then .pgsnap.toml (url, then env_file),
+            then $DATABASE_URL, then the PG* variables.
+Database:   -d, then the database in --url, then $PGSNAP_DB, then .pgsnap.toml,
+            then the one in the URL.
 
 Restore keeps what it replaced as "pre-restore": run 'pgsnap restore pre-restore'
 to undo, and run it again to redo.
@@ -148,6 +160,10 @@ func run(ctx context.Context, args []string, out, errOut io.Writer) error {
 		fs.BoolVar(&o.all, "all", false, "")
 	case "doctor":
 		fs.BoolVar(&o.fix, "fix", false, "")
+	case "git":
+		fs.BoolVar(&o.force, "f", false, "")
+		fs.BoolVar(&o.force, "force", false, "")
+		fs.BoolVar(&o.all, "all", false, "")
 	case "rm", "delete":
 	default:
 		return fmt.Errorf("unknown command %q (see 'pgsnap help')", cmd)
@@ -166,10 +182,21 @@ func run(ctx context.Context, args []string, out, errOut io.Writer) error {
 	if os.Getenv("PGSNAP_ALLOW_REMOTE") == "1" {
 		o.remote = true
 	}
+	if cmd == "git" {
+		return runGit(ctx, &o, pos, out, errOut)
+	}
+	wd, err := os.Getwd()
+	if err != nil {
+		return err
+	}
+	conf, err := findConfig(wd)
+	if err != nil {
+		return err
+	}
 
 	listAll := (cmd == "list" || cmd == "ls") && o.all
 	changes := cmd == "save" || cmd == "restore" || cmd == "rm" || cmd == "delete" || (cmd == "doctor" && o.fix)
-	cfg, source, err := resolve(&o, !listAll)
+	cfg, source, err := resolve(&o, conf, !listAll)
 	if err != nil {
 		return err
 	}
@@ -224,6 +251,8 @@ func checkArgs(cmd string, pos []string) string {
 		return "pgsnap doctor [--fix]"
 	case (cmd == "rm" || cmd == "delete") && len(pos) == 0:
 		return "pgsnap rm <name> [name ...]"
+	case cmd == "git" && (len(pos) == 0 || (pos[0] != "hook" && len(pos) > 1)):
+		return "pgsnap git init|status|sync|prune|off"
 	}
 	return ""
 }
@@ -247,8 +276,18 @@ func parseInterspersed(fs *flag.FlagSet, args []string) ([]string, error) {
 }
 
 // resolve works out the connection settings and the database to work on.
-func resolve(o *options, needSource bool) (*pgx.ConnConfig, string, error) {
-	url := normalizeURL(firstNonEmpty(o.url, os.Getenv("PGSNAP_URL"), os.Getenv("DATABASE_URL")))
+// Settings meant for pgsnap beat the project's config file, which beats
+// the generic ones a shell may have left over from another project.
+func resolve(o *options, conf *config, needSource bool) (*pgx.ConnConfig, string, error) {
+	vars, err := conf.envFileVars()
+	if err != nil {
+		return nil, "", err
+	}
+	if conf == nil {
+		conf = &config{}
+	}
+	url := normalizeURL(firstNonEmpty(o.url, os.Getenv("PGSNAP_URL"), conf.URL,
+		vars["PGSNAP_URL"], vars["DATABASE_URL"], os.Getenv("DATABASE_URL")))
 	cfg, err := pgx.ParseConfig(url) // "" falls back to PGHOST, PGUSER, ...
 	if err != nil {
 		return nil, "", fmt.Errorf("bad connection settings: %w", err)
@@ -264,11 +303,11 @@ func resolve(o *options, needSource bool) (*pgx.ConnConfig, string, error) {
 	if source == "" && o.url != "" {
 		source = cfg.Database
 	}
-	source = firstNonEmpty(source, os.Getenv("PGSNAP_DB"), cfg.Database)
+	source = firstNonEmpty(source, os.Getenv("PGSNAP_DB"), conf.Database, cfg.Database)
 	if needSource {
 		switch source {
 		case "":
-			return nil, "", errors.New("no database to work on: pass -d <name>, set PGSNAP_DB, or put the database in the URL")
+			return nil, "", errors.New("no database to work on: pass -d <name>, set PGSNAP_DB, put the database in the URL or in " + configName)
 		case o.maint:
 			if o.db == "" {
 				return nil, "", fmt.Errorf("no database to work on: the connection settings point at %q, the server's maintenance database. Pass -d <name> (or -d %s if your data really lives there)", source, source)

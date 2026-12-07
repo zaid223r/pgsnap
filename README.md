@@ -1,7 +1,8 @@
 # pgsnap
 
 **Git-style snapshots for your local Postgres databases.**
-Save the state of your dev database, break it, and get it back.
+Save the state of your dev database, break it, and get it back. Or let it follow git, so
+every branch has its own database: [Branches](#branches).
 
 ```console
 $ pgsnap save before-migration
@@ -105,18 +106,114 @@ Every command also takes `-d <db>`, `--url <url>`, `--maintenance-db <db>` and
 Snapshot names use letters, digits, `.`, `_` and `-`, and can't contain `__`.
 `pre-restore` is reserved.
 
+## Branches
+
+Switch to a branch with a migration, and your database has that migration's tables when you
+come back to `main`. With `pgsnap git init`, every git branch gets its own copy of the
+database, and `git checkout` swaps them:
+
+```console
+$ pgsnap git init
+✔ pgsnap follows git in shop
+  database   shop on localhost:5432 (wrote .pgsnap.toml)
+  main       holds the current data
+
+$ git checkout -b feat/orders
+pgsnap: feat/orders starts with a copy of main's data (297.1 MB, 0.3s)
+
+$ bin/rails db:migrate        # the migration only exists on this branch
+
+$ git checkout main
+pgsnap: shop now holds main's data (6ms)
+
+$ git branch -D feat/orders
+$ git checkout -b feat/payments
+pgsnap: feat/payments starts with a copy of main's data (297.1 MB, 0.3s)
+pgsnap: dropped the database of deleted branch feat/orders (297.1 MB)
+```
+
+- **Your app keeps one database name.** No config changes per branch: the branches you're
+  not on are parked beside it as `pgsnap_shop__@feat/orders`, and a checkout swaps them in
+  one transaction (renames only, a few milliseconds).
+- **A new branch starts as a copy of the one you left**, like the code does.
+- **A deleted branch's database is dropped at the next checkout.** Git has no hook for
+  deleting branches. A renamed branch (`git branch -m`) keeps its database.
+- **Checkouts that aren't branch switches are ignored:** detached HEADs (rebase, bisect,
+  `git checkout <sha>`), file checkouts, `git clone` and `git worktree add`.
+- **A checkout never fails because of pgsnap.** If Postgres is down, git switches anyway,
+  pgsnap tells you, and `pgsnap git sync` catches up later. pgsnap remembers which branch the
+  database holds (in `.git/pgsnap.json`), so the data never gets filed under the wrong branch.
+
+| Command | What it does |
+|---|---|
+| `pgsnap git init` | writes `.pgsnap.toml` and the `post-checkout` hook; the data in place becomes the current branch's |
+| `pgsnap git status` | which branch the database holds, and the parked ones with their sizes |
+| `pgsnap git sync` | switch the database to the checked-out branch now |
+| `pgsnap git prune` | drop the databases of deleted branches now (`--all`: of every branch) |
+| `pgsnap git off` | remove the hook; the databases stay |
+
+`pgsnap git init --force` installs the hook even where a hook manager is detected, and
+shares a database another project already uses.
+
+### `.pgsnap.toml`
+
+`pgsnap git init` writes this at the top of the repository. It holds no password, so you can
+commit it and your team gets the same setup:
+
+```toml
+# The database your app uses.
+database = "shop"
+
+# Names this project's branch databases, so projects sharing a server don't touch each other's.
+project = "shop-7f3a"
+
+# A dotenv file to read DATABASE_URL (or PGSNAP_URL) from.
+env_file = ".env"
+
+# Or the connection URL itself, without the password.
+# url = "postgres://postgres@localhost:5432/shop"
+```
+
+Every pgsnap command run inside the project uses it, so `pgsnap save x` there needs no
+`-d`. Two projects can't share one database by accident: `pgsnap git init` refuses when the
+database already has another project's branches, and pruning only touches this project's.
+
+### Hook managers
+
+An existing `post-checkout` hook keeps working: pgsnap moves it to
+`post-checkout.pre-pgsnap` and runs it after its own, and `pgsnap git off` puts it back.
+[husky](https://typicode.github.io/husky/) and [lefthook](https://lefthook.dev) rewrite
+their hooks, so `pgsnap git init` prints the line to add instead:
+
+```bash
+# .husky/post-checkout
+pgsnap git hook post-checkout "$@"
+```
+
+```yaml
+# lefthook.yml
+post-checkout:
+  commands:
+    pgsnap:
+      run: pgsnap git hook post-checkout {1} {2} {3}
+```
+
 ## Connecting
 
 pgsnap takes the server from the first of these that is set:
 
 1. `--url`
 2. `$PGSNAP_URL`
-3. `$DATABASE_URL`
-4. the standard `PGHOST`, `PGPORT`, `PGUSER`, `PGPASSWORD`, `PGDATABASE` variables and
+3. `url` in `.pgsnap.toml`, then `PGSNAP_URL` or `DATABASE_URL` from its `env_file`
+4. `$DATABASE_URL`
+5. the standard `PGHOST`, `PGPORT`, `PGUSER`, `PGPASSWORD`, `PGDATABASE` variables and
    `~/.pgpass`
 
 It takes the database from the first of: `-d`, the database in `--url`, `$PGSNAP_DB`,
-the database in the URL from the environment.
+`database` in `.pgsnap.toml`, the database in the URL.
+
+The project's file comes before `$DATABASE_URL` because a shell often still has the one from
+the last project you worked on.
 
 URLs from other tools work as they are. App-only options such as Prisma's `?schema=` or
 `connection_limit=` are ignored, and these spellings are accepted:
@@ -205,6 +302,10 @@ so they roll back with it and stay consistent.
 
 ## Requirements and caveats
 
+- **Branches share one server-side database name**, so two worktrees of a repository can't
+  run different branches against it at the same time. Each checkout ends the sessions on
+  the database; apps reconnect to the new branch's data (see the restart notes above).
+- Each parked branch takes as much disk as the database. `pgsnap git status` shows them.
 - Postgres 14 or newer. CI runs against 14, 15, 16, 17 and 18.
 - The role needs `CREATEDB` and must own the database, or be a superuser.
 - To end sessions opened by another role (for example DataGrip connected as `postgres`),
@@ -229,7 +330,8 @@ PGSNAP_TEST_URL=postgres://postgres:postgres@localhost:5432/postgres \
 ```
 
 The integration tests create and drop their own uniquely named databases. They inject a
-failure at every step of save, restore and undo, and check that nothing is lost.
+failure at every step of save, restore, undo and branch switches, and check that nothing is
+lost. One test builds pgsnap and drives real `git checkout`s through the hook.
 
 ## License
 

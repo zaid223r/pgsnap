@@ -66,7 +66,7 @@ func TestResolve(t *testing.T) {
 
 	// Prisma-style options are dropped instead of being sent to the server.
 	o := &options{url: "postgresql://u:p@localhost:5433/shop?schema=public&connection_limit=5&pgbouncer=true", maint: "postgres"}
-	cfg, src, err := resolve(o, true)
+	cfg, src, err := resolve(o, nil, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -90,25 +90,25 @@ func TestResolve(t *testing.T) {
 	}
 	for _, tc := range cases {
 		tc.o.maint = "postgres"
-		if _, src, err := resolve(&tc.o, true); err != nil || src != tc.want {
+		if _, src, err := resolve(&tc.o, nil, true); err != nil || src != tc.want {
 			t.Errorf("resolve(%+v) = %q, %v; want %q", tc.o, src, err, tc.want)
 		}
 	}
 	t.Setenv("PGSNAP_DB", "")
-	if _, src, _ := resolve(&options{maint: "postgres"}, true); src != "fromenv" {
+	if _, src, _ := resolve(&options{maint: "postgres"}, nil, true); src != "fromenv" {
 		t.Errorf("env URL database: got %q", src)
 	}
 
 	// A URL that points at the maintenance database needs an explicit -d,
 	// except for list -a, which needs no database at all.
 	t.Setenv("DATABASE_URL", "postgres://localhost/postgres")
-	if _, _, err := resolve(&options{maint: "postgres"}, true); err == nil || !strings.Contains(err.Error(), "-d postgres") {
+	if _, _, err := resolve(&options{maint: "postgres"}, nil, true); err == nil || !strings.Contains(err.Error(), "-d postgres") {
 		t.Errorf("want a hint about -d postgres, got %v", err)
 	}
-	if _, _, err := resolve(&options{maint: "postgres"}, false); err != nil {
+	if _, _, err := resolve(&options{maint: "postgres"}, nil, false); err != nil {
 		t.Errorf("list -a: %v", err)
 	}
-	cfg, src, err = resolve(&options{db: "postgres", maint: "postgres"}, true)
+	cfg, src, err = resolve(&options{db: "postgres", maint: "postgres"}, nil, true)
 	if err != nil || src != "postgres" || cfg.Database != "template1" {
 		t.Errorf("-d postgres: %q %q %v", src, cfg.Database, err)
 	}
@@ -124,6 +124,9 @@ func TestRunWithoutServer(t *testing.T) {
 		{"bogus", `unknown command "bogus"`},
 		{"save x", "refusing to change db.example.com:5432"},
 		{"-d other restore x", "refusing to change"},
+		{"git", "usage: pgsnap git"},
+		{"git init extra", "usage: pgsnap git"},
+		{"git bogus", "unknown command 'git bogus'"},
 	} {
 		var out bytes.Buffer
 		err := run(context.Background(), strings.Fields(tc.args), &out, &out)
