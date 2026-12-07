@@ -56,6 +56,9 @@ type Meta struct {
 	Source  string    `json:"source"`
 	Name    string    `json:"name"`
 	Created time.Time `json:"created"`
+	// Set on the databases that park a git branch's data (see Switch).
+	Branch  string `json:"branch,omitempty"`
+	Project string `json:"project,omitempty"`
 }
 
 type Snapshot struct {
